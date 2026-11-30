@@ -1,0 +1,262 @@
+[
+  {
+    "id": "csipclient",
+    "type": "tab",
+    "label": "CSIP-AUS Client",
+    "disabled": false,
+    "info": "v0: discovery, time sync, DERControl poll, event log",
+    "z": "csipclient",
+    "x": 0,
+    "y": 0
+  },
+  {
+    "id": "c-inj-start",
+    "type": "inject",
+    "name": "start",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 2,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 80,
+    "wires": [
+      [
+        "c-build-disc"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-disc",
+    "type": "function",
+    "name": "build EndDevice",
+    "outputs": 1,
+    "func": "// sFDI is derived from the device certificate; placeholder until confirmed.\nconst SFDI = flow.get('sfdi') || '0';\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<EndDevice xmlns=\"urn:ieee:std:2030.5:ns\"><sFDI>' + SFDI + '</sFDI><deviceCategory>0</deviceCategory></EndDevice>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev';\nreturn msg;",
+    "x": 330,
+    "y": 80,
+    "wires": [
+      [
+        "c-post-edev"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-edev",
+    "type": "http request",
+    "name": "POST /edev",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 530,
+    "y": 80,
+    "wires": [
+      [
+        "c-parse-disc"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-parse-disc",
+    "type": "function",
+    "name": "store EndDevice href",
+    "outputs": 1,
+    "func": "const loc = msg.headers && (msg.headers.location || msg.headers.Location);\nif (loc) flow.set('edevHref', loc);\nmsg.event = loc ? ('discovery OK, href ' + loc) : 'discovery reply had no Location header';\nreturn msg;",
+    "x": 730,
+    "y": 80,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-inj-time",
+    "type": "inject",
+    "name": "time sync (start + hourly)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "3600",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 5,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 220,
+    "wires": [
+      [
+        "c-get-tm"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-get-tm",
+    "type": "http request",
+    "name": "GET /tm",
+    "method": "GET",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "http://192.168.1.14:1880/tm",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 330,
+    "y": 220,
+    "wires": [
+      [
+        "c-check-tm"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-check-tm",
+    "type": "function",
+    "name": "check drift (10 s)",
+    "outputs": 1,
+    "func": "const m = /<currentTime>(\\d+)<\\/currentTime>/.exec(String(msg.payload));\nif (!m) { msg.event = 'time: no currentTime in /tm reply'; return msg; }\nconst drift = Number(m[1]) - Math.floor(Date.now() / 1000);\nflow.set('timeDriftS', drift);\nmsg.event = Math.abs(drift) > 10 ? ('time ERROR: drift ' + drift + ' s (limit 10 s)') : ('time OK: drift ' + drift + ' s');\nreturn msg;",
+    "x": 530,
+    "y": 220,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-inj-poll",
+    "type": "inject",
+    "name": "poll DERControl (10 s)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 8,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 360,
+    "wires": [
+      [
+        "c-get-derc"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-get-derc",
+    "type": "http request",
+    "name": "GET DERControl",
+    "method": "GET",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "http://192.168.1.14:1880/edev/1/derp/1/derc",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 340,
+    "y": 360,
+    "wires": [
+      [
+        "c-parse-derc"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-parse-derc",
+    "type": "function",
+    "name": "parse export limit",
+    "outputs": 1,
+    "func": "const m = /<opModExpLimW>[\\s\\S]*?<value>(-?\\d+)<\\/value>/.exec(String(msg.payload));\nconst limit = m ? Number(m[1]) : null;\nconst prev = flow.get('exportLimitW');\nflow.set('exportLimitW', limit);\nif (limit === prev) return null;\nmsg.event = 'export limit ' + (limit === null ? 'cleared' : limit + ' W');\nreturn msg;",
+    "x": 540,
+    "y": 360,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-log",
+    "type": "function",
+    "name": "event log",
+    "outputs": 1,
+    "func": "const log = flow.get('eventLog') || [];\nlog.push(new Date().toISOString() + ' ' + (msg.event || ''));\nif (log.length > 200) log.splice(0, log.length - 200);\nflow.set('eventLog', log);\nnode.warn(msg.event || '');\nreturn null;",
+    "x": 930,
+    "y": 220,
+    "wires": [
+      []
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-catch",
+    "type": "catch",
+    "name": "errors",
+    "scope": null,
+    "uncaught": false,
+    "x": 120,
+    "y": 480,
+    "wires": [
+      [
+        "c-catch-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-catch-log",
+    "type": "function",
+    "name": "log error",
+    "outputs": 1,
+    "func": "msg.event = 'ERROR ' + (msg.error && msg.error.message ? msg.error.message : 'unknown');\nreturn msg;",
+    "x": 330,
+    "y": 480,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  }
+]
