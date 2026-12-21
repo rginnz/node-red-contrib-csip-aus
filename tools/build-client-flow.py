@@ -60,9 +60,11 @@ add({"id": "c-get-derc", "type": "http request", "name": "GET DERControl", "meth
     "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
     "x": 340, "y": 360, "wires": [["c-parse-derc"]]})
 add({"id": "c-parse-derc", "type": "function", "name": "parse export limit", "outputs": 1,
-    "func": "const m = /<opModExpLimW>[\\s\\S]*?<value>(-?\\d+)<\\/value>/.exec(String(msg.payload));\n"
-            "const limit = m ? Number(m[1]) : null;\n"
+    "func": "const s = String(msg.payload);\n"
             "const prev = flow.get('exportLimitW');\n"
+            "if (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping export limit ' + prev + ' W'; return msg; }\n"
+            "const m = /<opModExpLimW>[\\s\\S]*?<value>(-?\\d+)<\\/value>/.exec(s);\n"
+            "const limit = m ? Number(m[1]) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n"
             "flow.set('exportLimitW', limit);\n"
             "if (limit === prev) return null;\n"
             "msg.event = 'export limit ' + (limit === null ? 'cleared' : limit + ' W');\n"
