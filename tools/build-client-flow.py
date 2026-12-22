@@ -60,7 +60,7 @@ add({"id": "c-get-derc", "type": "http request", "name": "GET DERControl", "meth
     "paytoqs": "ignore", "url": BASE + "/edev/1/derp/1/derc", "tls": "", "persist": False, "proxy": "",
     "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
     "x": 340, "y": 360, "wires": [["c-parse-derc"]]})
-add({"id": "c-parse-derc", "type": "function", "name": "parse export and import limits", "outputs": 1,
+add({"id": "c-parse-derc", "type": "function", "name": "parse export/import/gen/load limits", "outputs": 1,
     "func": "const s = String(msg.payload);\n"
             "if (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping limits'; return msg; }\n"
             "const lim = (tag, key) => {\n"
@@ -70,7 +70,8 @@ add({"id": "c-parse-derc", "type": "function", "name": "parse export and import 
             "  flow.set(key, v);\n"
             "  return v === prev ? null : (tag + ' ' + (v === null ? 'cleared' : v + ' W'));\n"
             "};\n"
-            "const ev = [lim('opModExpLimW', 'exportLimitW'), lim('opModImpLimW', 'importLimitW')].filter(Boolean);\n"
+            "const ev = [lim('opModExpLimW', 'exportLimitW'), lim('opModImpLimW', 'importLimitW'),\n"
+            "  lim('opModGenLimW', 'genLimitW'), lim('opModLoadLimW', 'loadLimitW')].filter(Boolean);\n"
             "if (!ev.length) return null;\n"
             "msg.event = ev.join('; ');\n"
             "return msg;",
@@ -118,9 +119,34 @@ add({"id": "c-parse-mup", "type": "function", "name": "store MUP href", "outputs
             "return msg;",
     "x": 730, "y": 600, "wires": [["c-log"]]})
 
-add({"id": "c-inj-telem", "type": "inject", "name": "telemetry (every 60 s, aligned)", "props": [{"p": "payload"}],
-    "repeat": "60", "crontab": "", "once": True, "onceDelay": 15, "topic": "", "payload": "", "payloadType": "date",
-    "x": 120, "y": 720, "wires": [["c-get-state"]]})
+add({"id": "c-inj-telem", "type": "inject", "name": "telemetry tick (10 s)", "props": [{"p": "payload"}],
+    "repeat": "10", "crontab": "", "once": True, "onceDelay": 15, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 720, "wires": [["c-telem-gate"]]})
+add({"id": "c-telem-gate", "type": "function", "name": "post at postRate (ALL-10)", "outputs": 1,
+    "func": "const rate = (flow.get('postRate') || 60) * 1000;\n"
+            "const last = flow.get('lastTelemPost') || 0;\n"
+            "if (Date.now() - last < rate - 1000) return null;\n"
+            "flow.set('lastTelemPost', Date.now());\n"
+            "return msg;",
+    "x": 280, "y": 720, "wires": [["c-get-state"]]})
+add({"id": "c-inj-mupget", "type": "inject", "name": "read postRate (60 s)", "props": [{"p": "payload"}],
+    "repeat": "60", "crontab": "", "once": True, "onceDelay": 20, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 800, "wires": [["c-get-mupl"]]})
+add({"id": "c-get-mupl", "type": "http request", "name": "GET MirrorUsagePointList", "method": "GET", "ret": "txt",
+    "paytoqs": "ignore", "url": BASE + "/mup", "tls": "", "persist": False, "proxy": "",
+    "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
+    "x": 330, "y": 800, "wires": [["c-parse-postrate"]]})
+add({"id": "c-parse-postrate", "type": "function", "name": "store postRate (ALL-10)", "outputs": 1,
+    "func": "const mup = flow.get('mupHref');\n"
+            "const s = String(msg.payload);\n"
+            "if (!mup || s.indexOf(mup) < 0) { msg.event = 'postRate: MirrorUsagePoint not in list'; return msg; }\n"
+            "const m = /<postRate>(\\d+)<\\/postRate>/.exec(s);\n"
+            "if (!m) { msg.event = 'postRate: no postRate in list'; return msg; }\n"
+            "const old = flow.get('postRate');\n"
+            "flow.set('postRate', Number(m[1]));\n"
+            "msg.event = old !== Number(m[1]) ? ('postRate set to ' + m[1] + ' s') : null;\n"
+            "return msg;",
+    "x": 530, "y": 800, "wires": [["c-log"]]})
 add({"id": "c-get-state", "type": "http request", "name": "GET plant state", "method": "GET", "ret": "obj",
     "paytoqs": "ignore", "url": BASE + "/csip/state", "tls": "", "persist": False, "proxy": "",
     "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
