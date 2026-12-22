@@ -1,8 +1,9 @@
 # Builds nodered/csip-aus-client-flow.json: CSIP-AUS client tab (v0).
 # Covers: discovery (POST /edev), time sync (GET /tm, 10 s limit), DERControl poll, event log.
 # Telemetry is NOT included yet (needs MirrorUsagePoint paths confirmed from TS5573).
-import json, sys
-BASE = "http://192.168.1.14:1880"   # OMV simulator; change to ANU CACTUS later
+import json, os, sys
+# Set CSIP_BASE and CSIP_PEN in the environment to target CACTUS or use the real PEN; defaults are the OMV simulator and the placeholder.
+BASE = os.environ.get("CSIP_BASE", "http://192.168.1.14:1880")
 TAB = "csipclient"
 nodes = []
 
@@ -92,7 +93,7 @@ add({"id": "c-catch-log", "type": "function", "name": "log error", "outputs": 1,
 # UNVERIFIED: PEN (last 8 digits of mRID) and the MirrorUsagePoint/MirrorMeterReading paths (the router v2 in
 # the OMV simulator now serves /mup and /mup/1/mr). Plant fields importW, exportW, pvW come from the router.
 # Confirm before any witnessed test.
-PEN = "00000000"
+PEN = os.environ.get("CSIP_PEN", "00000000")   # PLACEHOLDER until the real PEN (or ANU test PEN) is confirmed
 add({"id": "c-inj-mup", "type": "inject", "name": "register MirrorUsagePoint (start)", "props": [{"p": "payload"}],
     "repeat": "", "crontab": "", "once": True, "onceDelay": 12, "topic": "", "payload": "", "payloadType": "date",
     "x": 120, "y": 600, "wires": [["c-build-mup"]]})
