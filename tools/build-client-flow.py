@@ -89,8 +89,9 @@ add({"id": "c-catch-log", "type": "function", "name": "log error", "outputs": 1,
 # --- telemetry (TS5573 Table 8.1 default readings, clause 13.3.2) ---
 # Roleflags: site 0x03 (isMirror + isPremisesAggregationPoint), DER 0x49 (isMirror + isDER + isSubmeter).
 # UOM: W=38, VAr=63, V=29. Kind 37. Data qualifier 2 = average. Load convention: site + = import.
-# UNVERIFIED: PEN (last 8 digits of mRID), the MirrorUsagePoint/MirrorMeterReading paths, and the
-# /csip/state field names. Confirm before any witnessed test.
+# UNVERIFIED: PEN (last 8 digits of mRID) and the MirrorUsagePoint/MirrorMeterReading paths (the router v2 in
+# the OMV simulator now serves /mup and /mup/1/mr). Plant fields importW, exportW, pvW come from the router.
+# Confirm before any witnessed test.
 PEN = "00000000"
 add({"id": "c-inj-mup", "type": "inject", "name": "register MirrorUsagePoint (start)", "props": [{"p": "payload"}],
     "repeat": "", "crontab": "", "once": True, "onceDelay": 12, "topic": "", "payload": "", "payloadType": "date",
@@ -123,7 +124,7 @@ add({"id": "c-build-mr", "type": "function", "name": "build MirrorMeterReadingLi
     "func": "const mup = flow.get('mupHref');\n"
             "if (!mup) { msg.event = 'telemetry skipped: no MirrorUsagePoint yet'; return msg; }\n"
             "const st = msg.payload || {};\n"
-            "const p = st.battW !== undefined ? st : (st.plant || {});\n"  # field names unverified
+            "const p = st.plant || st;\n"
             "const t = Math.floor(Date.now() / 60000) * 60;\n"              # minute-aligned (clause 8.1)
             "const rd = (mrid, v, uom, roleflags, phase) => '<MirrorMeterReading><mRID>' + mrid + '</mRID>'\n"
             "  + '<ReadingType><accumulationBehaviour>12</accumulationBehaviour><commodity>1</commodity>'\n"
@@ -132,7 +133,7 @@ add({"id": "c-build-mr", "type": "function", "name": "build MirrorMeterReadingLi
             "  + '<roleFlags>' + roleflags + '</roleFlags><uom>' + uom + '</uom></ReadingType>'\n"
             "  + '<Reading><timePeriod><duration>60</duration><start>' + t + '</start></timePeriod>'\n"
             "  + '<value>' + Math.round(Number(v) || 0) + '</value></Reading></MirrorMeterReading>';\n"
-            "const site = -(Number(p.gridW) || 0);\n"   # site import positive; gridW sign convention unverified
+            "const site = (Number(p.importW) || 0) - (Number(p.exportW) || 0);\n"   # import positive (Table 8.1 note a); fields from router plant model
             "const der = Number(p.pvW) || 0;\n"         # DER generation positive
             "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
             "msg.payload = '<MirrorMeterReadingList xmlns=\"urn:ieee:std:2030.5:ns\">'\n"
