@@ -204,9 +204,9 @@
   {
     "id": "c-parse-derc",
     "type": "function",
-    "name": "parse export limit",
+    "name": "parse export and import limits",
     "outputs": 1,
-    "func": "const s = String(msg.payload);\nconst prev = flow.get('exportLimitW');\nif (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping export limit ' + prev + ' W'; return msg; }\nconst m = /<opModExpLimW>[\\s\\S]*?<value>(-?\\d+)<\\/value>/.exec(s);\nconst limit = m ? Number(m[1]) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\nflow.set('exportLimitW', limit);\nif (limit === prev) return null;\nmsg.event = 'export limit ' + (limit === null ? 'cleared' : limit + ' W');\nreturn msg;",
+    "func": "const s = String(msg.payload);\nif (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping limits'; return msg; }\nconst lim = (tag, key) => {\n  const prev = flow.get(key);\n  const m = new RegExp('<' + tag + '>[\\\\s\\\\S]*?<value>(-?\\\\d+)</value>').exec(s);\n  const v = m ? Number(m[1]) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n  flow.set(key, v);\n  return v === prev ? null : (tag + ' ' + (v === null ? 'cleared' : v + ' W'));\n};\nconst ev = [lim('opModExpLimW', 'exportLimitW'), lim('opModImpLimW', 'importLimitW')].filter(Boolean);\nif (!ev.length) return null;\nmsg.event = ev.join('; ');\nreturn msg;",
     "x": 540,
     "y": 360,
     "wires": [
