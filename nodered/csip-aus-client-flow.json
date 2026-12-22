@@ -258,5 +258,172 @@
       ]
     ],
     "z": "csipclient"
+  },
+  {
+    "id": "c-inj-mup",
+    "type": "inject",
+    "name": "register MirrorUsagePoint (start)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 12,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 600,
+    "wires": [
+      [
+        "c-build-mup"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-mup",
+    "type": "function",
+    "name": "build MirrorUsagePoint",
+    "outputs": 1,
+    "func": "msg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorUsagePoint xmlns=\"urn:ieee:std:2030.5:ns\"><deviceLFDI>0</deviceLFDI>'\n  + '<mRID>' + '00000000' + '</mRID>'\n  + '<serviceCategoryKind>0</serviceCategoryKind><postRate>60</postRate></MirrorUsagePoint>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/mup';\nreturn msg;",
+    "x": 330,
+    "y": 600,
+    "wires": [
+      [
+        "c-post-mup"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-mup",
+    "type": "http request",
+    "name": "POST /mup",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 530,
+    "y": 600,
+    "wires": [
+      [
+        "c-parse-mup"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-parse-mup",
+    "type": "function",
+    "name": "store MUP href",
+    "outputs": 1,
+    "func": "const loc = msg.headers && (msg.headers.location || msg.headers.Location);\nif (loc) flow.set('mupHref', loc);\nmsg.event = loc ? ('MirrorUsagePoint OK, href ' + loc) : 'MirrorUsagePoint reply had no Location header';\nreturn msg;",
+    "x": 730,
+    "y": 600,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-inj-telem",
+    "type": "inject",
+    "name": "telemetry (every 60 s, aligned)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 15,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 720,
+    "wires": [
+      [
+        "c-get-state"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-get-state",
+    "type": "http request",
+    "name": "GET plant state",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://192.168.1.14:1880/csip/state",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 330,
+    "y": 720,
+    "wires": [
+      [
+        "c-build-mr"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-mr",
+    "type": "function",
+    "name": "build MirrorMeterReadingList",
+    "outputs": 1,
+    "func": "const mup = flow.get('mupHref');\nif (!mup) { msg.event = 'telemetry skipped: no MirrorUsagePoint yet'; return msg; }\nconst st = msg.payload || {};\nconst p = st.battW !== undefined ? st : (st.plant || {});\nconst t = Math.floor(Date.now() / 60000) * 60;\nconst rd = (mrid, v, uom, roleflags, phase) => '<MirrorMeterReading><mRID>' + mrid + '</mRID>'\n  + '<ReadingType><accumulationBehaviour>12</accumulationBehaviour><commodity>1</commodity>'\n  + '<dataQualifier>2</dataQualifier><flowDirection>1</flowDirection><kind>37</kind>'\n  + '<phase>' + phase + '</phase><powerOfTenMultiplier>0</powerOfTenMultiplier>'\n  + '<roleFlags>' + roleflags + '</roleFlags><uom>' + uom + '</uom></ReadingType>'\n  + '<Reading><timePeriod><duration>60</duration><start>' + t + '</start></timePeriod>'\n  + '<value>' + Math.round(Number(v) || 0) + '</value></Reading></MirrorMeterReading>';\nconst site = -(Number(p.gridW) || 0);\nconst der = Number(p.pvW) || 0;\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorMeterReadingList xmlns=\"urn:ieee:std:2030.5:ns\">'\n  + rd('1' + '00000000', site, 38, 3, 128)\n  + rd('2' + '00000000', der, 38, 73, 128)\n  + '</MirrorMeterReadingList>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880' + mup + '/mr';\nmsg.event = 'telemetry POST';\nreturn msg;",
+    "x": 530,
+    "y": 720,
+    "wires": [
+      [
+        "c-post-mr"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-mr",
+    "type": "http request",
+    "name": "POST MirrorMeterReadings",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 730,
+    "y": 720,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
   }
 ]

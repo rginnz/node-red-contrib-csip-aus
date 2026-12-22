@@ -86,8 +86,67 @@ add({"id": "c-catch-log", "type": "function", "name": "log error", "outputs": 1,
     "func": "msg.event = 'ERROR ' + (msg.error && msg.error.message ? msg.error.message : 'unknown');\nreturn msg;",
     "x": 330, "y": 480, "wires": [["c-log"]]})
 
+# --- telemetry (TS5573 Table 8.1 default readings, clause 13.3.2) ---
+# Roleflags: site 0x03 (isMirror + isPremisesAggregationPoint), DER 0x49 (isMirror + isDER + isSubmeter).
+# UOM: W=38, VAr=63, V=29. Kind 37. Data qualifier 2 = average. Load convention: site + = import.
+# UNVERIFIED: PEN (last 8 digits of mRID), the MirrorUsagePoint/MirrorMeterReading paths, and the
+# /csip/state field names. Confirm before any witnessed test.
+PEN = "00000000"
+add({"id": "c-inj-mup", "type": "inject", "name": "register MirrorUsagePoint (start)", "props": [{"p": "payload"}],
+    "repeat": "", "crontab": "", "once": True, "onceDelay": 12, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 600, "wires": [["c-build-mup"]]})
+add({"id": "c-build-mup", "type": "function", "name": "build MirrorUsagePoint", "outputs": 1,
+    "func": "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
+            "msg.payload = '<MirrorUsagePoint xmlns=\"urn:ieee:std:2030.5:ns\"><deviceLFDI>0</deviceLFDI>'\n"
+            "  + '<mRID>' + '" + PEN + "' + '</mRID>'\n"
+            "  + '<serviceCategoryKind>0</serviceCategoryKind><postRate>60</postRate></MirrorUsagePoint>';\n"
+            "msg.method = 'POST';\nmsg.url = '" + BASE + "/mup';\nreturn msg;",
+    "x": 330, "y": 600, "wires": [["c-post-mup"]]})
+add({"id": "c-post-mup", "type": "http request", "name": "POST /mup", "method": "use", "ret": "txt",
+    "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
+    "authType": "", "senderr": False, "headers": [], "x": 530, "y": 600, "wires": [["c-parse-mup"]]})
+add({"id": "c-parse-mup", "type": "function", "name": "store MUP href", "outputs": 1,
+    "func": "const loc = msg.headers && (msg.headers.location || msg.headers.Location);\n"
+            "if (loc) flow.set('mupHref', loc);\n"
+            "msg.event = loc ? ('MirrorUsagePoint OK, href ' + loc) : 'MirrorUsagePoint reply had no Location header';\n"
+            "return msg;",
+    "x": 730, "y": 600, "wires": [["c-log"]]})
+
+add({"id": "c-inj-telem", "type": "inject", "name": "telemetry (every 60 s, aligned)", "props": [{"p": "payload"}],
+    "repeat": "60", "crontab": "", "once": True, "onceDelay": 15, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 720, "wires": [["c-get-state"]]})
+add({"id": "c-get-state", "type": "http request", "name": "GET plant state", "method": "GET", "ret": "obj",
+    "paytoqs": "ignore", "url": BASE + "/csip/state", "tls": "", "persist": False, "proxy": "",
+    "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
+    "x": 330, "y": 720, "wires": [["c-build-mr"]]})
+add({"id": "c-build-mr", "type": "function", "name": "build MirrorMeterReadingList", "outputs": 1,
+    "func": "const mup = flow.get('mupHref');\n"
+            "if (!mup) { msg.event = 'telemetry skipped: no MirrorUsagePoint yet'; return msg; }\n"
+            "const st = msg.payload || {};\n"
+            "const p = st.battW !== undefined ? st : (st.plant || {});\n"  # field names unverified
+            "const t = Math.floor(Date.now() / 60000) * 60;\n"              # minute-aligned (clause 8.1)
+            "const rd = (mrid, v, uom, roleflags, phase) => '<MirrorMeterReading><mRID>' + mrid + '</mRID>'\n"
+            "  + '<ReadingType><accumulationBehaviour>12</accumulationBehaviour><commodity>1</commodity>'\n"
+            "  + '<dataQualifier>2</dataQualifier><flowDirection>1</flowDirection><kind>37</kind>'\n"
+            "  + '<phase>' + phase + '</phase><powerOfTenMultiplier>0</powerOfTenMultiplier>'\n"
+            "  + '<roleFlags>' + roleflags + '</roleFlags><uom>' + uom + '</uom></ReadingType>'\n"
+            "  + '<Reading><timePeriod><duration>60</duration><start>' + t + '</start></timePeriod>'\n"
+            "  + '<value>' + Math.round(Number(v) || 0) + '</value></Reading></MirrorMeterReading>';\n"
+            "const site = -(Number(p.gridW) || 0);\n"   # site import positive; gridW sign convention unverified
+            "const der = Number(p.pvW) || 0;\n"         # DER generation positive
+            "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
+            "msg.payload = '<MirrorMeterReadingList xmlns=\"urn:ieee:std:2030.5:ns\">'\n"
+            "  + rd('1' + '" + PEN + "', site, 38, 3, 128)\n"
+            "  + rd('2' + '" + PEN + "', der, 38, 73, 128)\n"
+            "  + '</MirrorMeterReadingList>';\n"
+            "msg.method = 'POST';\nmsg.url = '" + BASE + "' + mup + '/mr';\nmsg.event = 'telemetry POST';\nreturn msg;",
+    "x": 530, "y": 720, "wires": [["c-post-mr"]]})
+add({"id": "c-post-mr", "type": "http request", "name": "POST MirrorMeterReadings", "method": "use", "ret": "txt",
+    "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
+    "authType": "", "senderr": False, "headers": [], "x": 730, "y": 720, "wires": [["c-log"]]})
+
 # Wire http response of simple sources into c-log where not already wired: parse nodes already feed c-log.
-out = sys.argv[1] if len(sys.argv) > 1 else "nodered/csip-aus-client-flow.json"
+out =sys.argv[1] if len(sys.argv) > 1 else "nodered/csip-aus-client-flow.json"
 with open(out, "w") as f:
     json.dump(nodes, f, indent=2)
 print("wrote", out, len(nodes), "nodes")
