@@ -66,7 +66,7 @@ add({"id": "c-parse-derc", "type": "function", "name": "parse export/import/gen/
             "const lim = (tag, key) => {\n"
             "  const prev = flow.get(key);\n"
             "  const m = new RegExp('<' + tag + '>[\\\\s\\\\S]*?<value>(-?\\\\d+)</value>').exec(s);\n"
-            "  const v = m ? Number(m[1]) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n"
+            "  const v = m ? Math.max(0, Number(m[1])) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n"  # TS5573 negative limit: rule (a), treat as 0
             "  flow.set(key, v);\n"
             "  return v === prev ? null : (tag + ' ' + (v === null ? 'cleared' : v + ' W'));\n"
             "};\n"

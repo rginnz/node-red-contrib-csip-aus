@@ -206,7 +206,7 @@
     "type": "function",
     "name": "parse export/import/gen/load limits",
     "outputs": 1,
-    "func": "const s = String(msg.payload);\nif (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping limits'; return msg; }\nconst lim = (tag, key) => {\n  const prev = flow.get(key);\n  const m = new RegExp('<' + tag + '>[\\\\s\\\\S]*?<value>(-?\\\\d+)</value>').exec(s);\n  const v = m ? Number(m[1]) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n  flow.set(key, v);\n  return v === prev ? null : (tag + ' ' + (v === null ? 'cleared' : v + ' W'));\n};\nconst ev = [lim('opModExpLimW', 'exportLimitW'), lim('opModImpLimW', 'importLimitW'),\n  lim('opModGenLimW', 'genLimitW'), lim('opModLoadLimW', 'loadLimitW')].filter(Boolean);\nif (!ev.length) return null;\nmsg.event = ev.join('; ');\nreturn msg;",
+    "func": "const s = String(msg.payload);\nif (!/<DERControlList[\\s>\\/]/.test(s)) { msg.event = 'DERControl: unexpected reply, keeping limits'; return msg; }\nconst lim = (tag, key) => {\n  const prev = flow.get(key);\n  const m = new RegExp('<' + tag + '>[\\\\s\\\\S]*?<value>(-?\\\\d+)</value>').exec(s);\n  const v = m ? Math.max(0, Number(m[1])) : (/<DERControl[\\s>\\/]/.test(s) ? prev : null);\n  flow.set(key, v);\n  return v === prev ? null : (tag + ' ' + (v === null ? 'cleared' : v + ' W'));\n};\nconst ev = [lim('opModExpLimW', 'exportLimitW'), lim('opModImpLimW', 'importLimitW'),\n  lim('opModGenLimW', 'genLimitW'), lim('opModLoadLimW', 'loadLimitW')].filter(Boolean);\nif (!ev.length) return null;\nmsg.event = ev.join('; ');\nreturn msg;",
     "x": 540,
     "y": 360,
     "wires": [
