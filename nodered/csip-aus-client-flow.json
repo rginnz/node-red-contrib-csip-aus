@@ -504,5 +504,93 @@
       ]
     ],
     "z": "csipclient"
+  },
+  {
+    "id": "c-inj-der",
+    "type": "inject",
+    "name": "DER status poll (5 s)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 25,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 900,
+    "wires": [
+      [
+        "c-get-der-state"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-get-der-state",
+    "type": "http request",
+    "name": "GET plant state (DER)",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://192.168.1.14:1880/csip/state",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 330,
+    "y": 900,
+    "wires": [
+      [
+        "c-build-ders"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-ders",
+    "type": "function",
+    "name": "DERStatus on change (ALL-07/08)",
+    "outputs": 1,
+    "func": "const p = (msg.payload && msg.payload.plant) || msg.payload || {};\nconst connected = !p.disconnected;\nconst operating = connected && p.mode === 'Inverting';\nconst gcs = (connected ? 1 : 0) | (operating ? 4 : 0);\nconst oms = operating ? 2 : 1;\nconst key = gcs + ':' + oms;\nif (flow.get('lastDerKey') === key) return null;\nflow.set('lastDerKey', key);\nconst t = Math.floor(Date.now() / 1000);\nmsg.event = 'DERStatus: connected=' + connected + ' operating=' + operating\n  + ' (genConnectStatus ' + gcs + ', operationalModeStatus ' + oms + ')';\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<DERStatus xmlns=\"urn:ieee:std:2030.5:ns\"><readingTime>' + t + '</readingTime>'\n  + '<genConnectStatus><dateTime>' + t + '</dateTime><value>' + gcs + '</value></genConnectStatus>'\n  + '<operationalModeStatus><dateTime>' + t + '</dateTime><value>' + oms + '</value></operationalModeStatus>'\n  + '</DERStatus>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev/1/der/1/ders';\nreturn msg;",
+    "x": 530,
+    "y": 900,
+    "wires": [
+      [
+        "c-post-ders"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-ders",
+    "type": "http request",
+    "name": "POST DERStatus",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 730,
+    "y": 900,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
   }
 ]

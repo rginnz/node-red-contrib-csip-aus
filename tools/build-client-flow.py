@@ -177,6 +177,40 @@ add({"id": "c-post-mr", "type": "http request", "name": "POST MirrorMeterReading
     "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
     "authType": "", "senderr": False, "headers": [], "x": 730, "y": 720, "wires": [["c-log"]]})
 
+# --- ALL-07 / ALL-08: DER connection and operational-mode status (posted on change) ---
+# ALL-07: genConnectStatus bit 0 = connected (0 on disconnect, 1 on reconnect); bit 2 = operating.
+# ALL-08: operationalModeStatus 1 when stopped, 2 when operating (never 0 or 3).
+# Source: plant state from GET /csip/state (plant.disconnected, plant.mode). Posted only when the status changes.
+add({"id": "c-inj-der", "type": "inject", "name": "DER status poll (5 s)", "props": [{"p": "payload"}],
+    "repeat": "5", "crontab": "", "once": True, "onceDelay": 25, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 900, "wires": [["c-get-der-state"]]})
+add({"id": "c-get-der-state", "type": "http request", "name": "GET plant state (DER)", "method": "GET", "ret": "obj",
+    "paytoqs": "ignore", "url": BASE + "/csip/state", "tls": "", "persist": False, "proxy": "",
+    "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
+    "x": 330, "y": 900, "wires": [["c-build-ders"]]})
+add({"id": "c-build-ders", "type": "function", "name": "DERStatus on change (ALL-07/08)", "outputs": 1,
+    "func": "const p = (msg.payload && msg.payload.plant) || msg.payload || {};\n"
+            "const connected = !p.disconnected;\n"
+            "const operating = connected && p.mode === 'Inverting';\n"
+            "const gcs = (connected ? 1 : 0) | (operating ? 4 : 0);\n"
+            "const oms = operating ? 2 : 1;\n"
+            "const key = gcs + ':' + oms;\n"
+            "if (flow.get('lastDerKey') === key) return null;\n"
+            "flow.set('lastDerKey', key);\n"
+            "const t = Math.floor(Date.now() / 1000);\n"
+            "msg.event = 'DERStatus: connected=' + connected + ' operating=' + operating\n"
+            "  + ' (genConnectStatus ' + gcs + ', operationalModeStatus ' + oms + ')';\n"
+            "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
+            "msg.payload = '<DERStatus xmlns=\"urn:ieee:std:2030.5:ns\"><readingTime>' + t + '</readingTime>'\n"
+            "  + '<genConnectStatus><dateTime>' + t + '</dateTime><value>' + gcs + '</value></genConnectStatus>'\n"
+            "  + '<operationalModeStatus><dateTime>' + t + '</dateTime><value>' + oms + '</value></operationalModeStatus>'\n"
+            "  + '</DERStatus>';\n"
+            "msg.method = 'POST';\nmsg.url = '" + BASE + "/edev/1/der/1/ders';\nreturn msg;",
+    "x": 530, "y": 900, "wires": [["c-post-ders"]]})
+add({"id": "c-post-ders", "type": "http request", "name": "POST DERStatus", "method": "use", "ret": "txt",
+    "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
+    "authType": "", "senderr": False, "headers": [], "x": 730, "y": 900, "wires": [["c-log"]]})
+
 # Wire http response of simple sources into c-log where not already wired: parse nodes already feed c-log.
 out =sys.argv[1] if len(sys.argv) > 1 else "nodered/csip-aus-client-flow.json"
 with open(out, "w") as f:
