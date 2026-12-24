@@ -99,7 +99,7 @@ add({"id": "c-catch-log", "type": "function", "name": "log error", "outputs": 1,
 # UNVERIFIED: PEN (last 8 digits of mRID) and the MirrorUsagePoint/MirrorMeterReading paths (the router v2 in
 # the OMV simulator now serves /mup and /mup/1/mr). Plant fields importW, exportW, pvW come from the router.
 # Confirm before any witnessed test.
-PEN = os.environ.get("CSIP_PEN", "00000000")   # PLACEHOLDER until the real PEN (or ANU test PEN) is confirmed
+PEN = os.environ.get("CSIP_PEN", "68239")   # RG Energy PEN, IANA assignment 2026-12-24 (override with CSIP_PEN)
 add({"id": "c-inj-mup", "type": "inject", "name": "register MirrorUsagePoint (start)", "props": [{"p": "payload"}],
     "repeat": "", "crontab": "", "once": True, "onceDelay": 12, "topic": "", "payload": "", "payloadType": "date",
     "x": 120, "y": 600, "wires": [["c-build-mup"]]})
@@ -222,6 +222,74 @@ add({"id": "c-der-ok", "type": "function", "name": "DERStatus accepted?", "outpu
             "if (msg.statusCode) { msg.event = 'DERStatus rejected (' + msg.statusCode + ')'; return msg; }\n"
             "return null;  // network failure: caught by the errors node; sent again on the next poll\n",
     "x": 930, "y": 900, "wires": [["c-log"]]})
+
+# --- ALL-09: DERCapability on connection, DERSettings on change ---
+# NAMEPLATE values are PLACEHOLDERS until the real Victron figures are confirmed (W, VA, var; PF as displacement x 1000).
+NAMEPLATE = {"chargeW": 5000, "dischargeW": 5000, "maxW": 5000, "maxVA": 5000, "maxVar": 5000, "maxVarNeg": 5000, "pfDisp": 950}
+# doeModesSupported bits (TS5573 Table 9.1.1): 0 opModExpLimW, 1 opModImpLimW, 2 opModGenLimW, 3 opModLoadLimW. All four supported.
+DOE_SUPPORTED = 15
+NS_CSIPAUS = 'xmlns:csipaus="https://csipaus.org.au/ns"'
+add({"id": "c-inj-cap", "type": "inject", "name": "DERCapability on connection (ALL-09)", "props": [{"p": "payload"}],
+    "repeat": "", "crontab": "", "once": True, "onceDelay": 30, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 1020, "wires": [["c-build-cap"]]})
+add({"id": "c-build-cap", "type": "function", "name": "build DERCapability", "outputs": 1,
+    "func": "if (flow.get('capPosted')) return null;  // post on connection, once until accepted\n"
+            "const N = " + json.dumps(NAMEPLATE) + ";\n"
+            "const av = (tag, v) => '<' + tag + '><value>' + v + '</value><multiplier>0</multiplier></' + tag + '>';\n"
+            "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
+            "msg.payload = '<DERCapability xmlns=\"urn:ieee:std:2030.5:ns\" " + NS_CSIPAUS + ">'\n"
+            "  + av('rtgMaxChargeRateW', N.chargeW) + av('rtgMaxDischargeRateW', N.dischargeW)\n"
+            "  + av('rtgMaxVA', N.maxVA) + av('rtgMaxVar', N.maxVar) + av('rtgMaxVarNeg', N.maxVarNeg)\n"
+            "  + av('rtgMaxW', N.maxW)\n"
+            "  + '<rtgMinPFSetPos><displacement>' + N.pfDisp + '</displacement><multiplier>-3</multiplier></rtgMinPFSetPos>'\n"
+            "  + '<csipaus:doeModesSupported>" + str(DOE_SUPPORTED) + "</csipaus:doeModesSupported>'\n"
+            "  + '</DERCapability>';\n"
+            "msg.method = 'POST';\nmsg.url = '" + BASE + "/edev/1/der/1/dercap';\n"
+            "return msg;",
+    "x": 330, "y": 1020, "wires": [["c-post-cap"]]})
+add({"id": "c-post-cap", "type": "http request", "name": "POST DERCapability", "method": "use", "ret": "txt",
+    "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
+    "authType": "", "senderr": False, "headers": [], "x": 530, "y": 1020, "wires": [["c-cap-ok"]]})
+add({"id": "c-cap-ok", "type": "function", "name": "DERCapability accepted?", "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n"
+            "  flow.set('capPosted', true);\n"
+            "  msg.event = 'DERCapability accepted (' + msg.statusCode + ')';\n"
+            "  return msg;\n"
+            "}\n"
+            "if (msg.statusCode) { msg.event = 'DERCapability rejected (' + msg.statusCode + ')'; return msg; }\n"
+            "return null;  // network failure: retried by the next DERCapability post\n",
+    "x": 730, "y": 1020, "wires": [["c-log"]]})
+
+add({"id": "c-inj-set", "type": "inject", "name": "DERSettings on change (ALL-09)", "props": [{"p": "payload"}],
+    "repeat": "10", "crontab": "", "once": True, "onceDelay": 35, "topic": "", "payload": "", "payloadType": "date",
+    "x": 120, "y": 1100, "wires": [["c-build-set"]]})
+add({"id": "c-build-set", "type": "function", "name": "build DERSettings (on change)", "outputs": 1,
+    "func": "const on = (k) => flow.get(k) !== null && flow.get(k) !== undefined;\n"
+            "const bits = (on('exportLimitW') ? 1 : 0) | (on('importLimitW') ? 2 : 0)\n"
+            "  | (on('genLimitW') ? 4 : 0) | (on('loadLimitW') ? 8 : 0);\n"
+            "const key = String(bits);\n"
+            "if (flow.get('lastSetKey') === key) return null;  // post on change only\n"
+            "msg.setKey = key;\n"
+            "msg.headers = {'Content-Type': 'application/sep+xml'};\n"
+            "msg.payload = '<DERSettings xmlns=\"urn:ieee:std:2030.5:ns\" " + NS_CSIPAUS + ">'\n"
+            "  + '<setMaxW><value>" + str(NAMEPLATE['maxW']) + "</value><multiplier>0</multiplier></setMaxW>'\n"
+            "  + '<csipaus:doeModesEnabled>' + bits + '</csipaus:doeModesEnabled>'\n"
+            "  + '</DERSettings>';\n"
+            "msg.method = 'POST';\nmsg.url = '" + BASE + "/edev/1/der/1/derg';\n"
+            "return msg;",
+    "x": 330, "y": 1100, "wires": [["c-post-set"]]})
+add({"id": "c-post-set", "type": "http request", "name": "POST DERSettings", "method": "use", "ret": "txt",
+    "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
+    "authType": "", "senderr": False, "headers": [], "x": 530, "y": 1100, "wires": [["c-set-ok"]]})
+add({"id": "c-set-ok", "type": "function", "name": "DERSettings accepted?", "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n"
+            "  flow.set('lastSetKey', msg.setKey);\n"
+            "  msg.event = 'DERSettings accepted (' + msg.statusCode + ') doeModesEnabled ' + msg.setKey;\n"
+            "  return msg;\n"
+            "}\n"
+            "if (msg.statusCode) { msg.event = 'DERSettings rejected (' + msg.statusCode + ')'; return msg; }\n"
+            "return null;  // network failure: sent again on the next tick\n",
+    "x": 730, "y": 1100, "wires": [["c-log"]]})
 
 # Wire http response of simple sources into c-log where not already wired: parse nodes already feed c-log.
 out =sys.argv[1] if len(sys.argv) > 1 else "nodered/csip-aus-client-flow.json"

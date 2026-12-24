@@ -289,7 +289,7 @@
     "type": "function",
     "name": "build MirrorUsagePoint",
     "outputs": 1,
-    "func": "msg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorUsagePoint xmlns=\"urn:ieee:std:2030.5:ns\"><deviceLFDI>0</deviceLFDI>'\n  + '<mRID>' + '00000000' + '</mRID>'\n  + '<serviceCategoryKind>0</serviceCategoryKind><postRate>60</postRate></MirrorUsagePoint>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/mup';\nreturn msg;",
+    "func": "msg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorUsagePoint xmlns=\"urn:ieee:std:2030.5:ns\"><deviceLFDI>0</deviceLFDI>'\n  + '<mRID>' + '68239' + '</mRID>'\n  + '<serviceCategoryKind>0</serviceCategoryKind><postRate>60</postRate></MirrorUsagePoint>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/mup';\nreturn msg;",
     "x": 330,
     "y": 600,
     "wires": [
@@ -471,7 +471,7 @@
     "type": "function",
     "name": "build MirrorMeterReadingList",
     "outputs": 1,
-    "func": "const mup = flow.get('mupHref');\nif (!mup) { msg.event = 'telemetry skipped: no MirrorUsagePoint yet'; return msg; }\nconst st = msg.payload || {};\nconst p = st.plant || st;\nconst t = Math.floor(Date.now() / 60000) * 60;\nconst rd = (mrid, v, uom, roleflags, phase) => '<MirrorMeterReading><mRID>' + mrid + '</mRID>'\n  + '<ReadingType><accumulationBehaviour>12</accumulationBehaviour><commodity>1</commodity>'\n  + '<dataQualifier>2</dataQualifier><flowDirection>1</flowDirection><kind>37</kind>'\n  + '<phase>' + phase + '</phase><powerOfTenMultiplier>0</powerOfTenMultiplier>'\n  + '<roleFlags>' + roleflags + '</roleFlags><uom>' + uom + '</uom></ReadingType>'\n  + '<Reading><timePeriod><duration>60</duration><start>' + t + '</start></timePeriod>'\n  + '<value>' + Math.round(Number(v) || 0) + '</value></Reading></MirrorMeterReading>';\nconst site = (Number(p.importW) || 0) - (Number(p.exportW) || 0);\nconst der = Number(p.pvW) || 0;\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorMeterReadingList xmlns=\"urn:ieee:std:2030.5:ns\">'\n  + rd('1' + '00000000', site, 38, 3, 128)\n  + rd('2' + '00000000', der, 38, 73, 128)\n  + '</MirrorMeterReadingList>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880' + mup + '/mr';\nmsg.event = 'telemetry POST';\nreturn msg;",
+    "func": "const mup = flow.get('mupHref');\nif (!mup) { msg.event = 'telemetry skipped: no MirrorUsagePoint yet'; return msg; }\nconst st = msg.payload || {};\nconst p = st.plant || st;\nconst t = Math.floor(Date.now() / 60000) * 60;\nconst rd = (mrid, v, uom, roleflags, phase) => '<MirrorMeterReading><mRID>' + mrid + '</mRID>'\n  + '<ReadingType><accumulationBehaviour>12</accumulationBehaviour><commodity>1</commodity>'\n  + '<dataQualifier>2</dataQualifier><flowDirection>1</flowDirection><kind>37</kind>'\n  + '<phase>' + phase + '</phase><powerOfTenMultiplier>0</powerOfTenMultiplier>'\n  + '<roleFlags>' + roleflags + '</roleFlags><uom>' + uom + '</uom></ReadingType>'\n  + '<Reading><timePeriod><duration>60</duration><start>' + t + '</start></timePeriod>'\n  + '<value>' + Math.round(Number(v) || 0) + '</value></Reading></MirrorMeterReading>';\nconst site = (Number(p.importW) || 0) - (Number(p.exportW) || 0);\nconst der = Number(p.pvW) || 0;\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<MirrorMeterReadingList xmlns=\"urn:ieee:std:2030.5:ns\">'\n  + rd('1' + '68239', site, 38, 3, 128)\n  + rd('2' + '68239', der, 38, 73, 128)\n  + '</MirrorMeterReadingList>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880' + mup + '/mr';\nmsg.event = 'telemetry POST';\nreturn msg;",
     "x": 530,
     "y": 720,
     "wires": [
@@ -601,6 +601,164 @@
     "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('lastDerKey', msg.derKey);\n  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n  return msg;\n}\nif (msg.statusCode) { msg.event = 'DERStatus rejected (' + msg.statusCode + ')'; return msg; }\nreturn null;  // network failure: caught by the errors node; sent again on the next poll\n",
     "x": 930,
     "y": 900,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-inj-cap",
+    "type": "inject",
+    "name": "DERCapability on connection (ALL-09)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 30,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 1020,
+    "wires": [
+      [
+        "c-build-cap"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-cap",
+    "type": "function",
+    "name": "build DERCapability",
+    "outputs": 1,
+    "func": "if (flow.get('capPosted')) return null;  // post on connection, once until accepted\nconst N = {\"chargeW\": 5000, \"dischargeW\": 5000, \"maxW\": 5000, \"maxVA\": 5000, \"maxVar\": 5000, \"maxVarNeg\": 5000, \"pfDisp\": 950};\nconst av = (tag, v) => '<' + tag + '><value>' + v + '</value><multiplier>0</multiplier></' + tag + '>';\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<DERCapability xmlns=\"urn:ieee:std:2030.5:ns\" xmlns:csipaus=\"https://csipaus.org.au/ns\">'\n  + av('rtgMaxChargeRateW', N.chargeW) + av('rtgMaxDischargeRateW', N.dischargeW)\n  + av('rtgMaxVA', N.maxVA) + av('rtgMaxVar', N.maxVar) + av('rtgMaxVarNeg', N.maxVarNeg)\n  + av('rtgMaxW', N.maxW)\n  + '<rtgMinPFSetPos><displacement>' + N.pfDisp + '</displacement><multiplier>-3</multiplier></rtgMinPFSetPos>'\n  + '<csipaus:doeModesSupported>15</csipaus:doeModesSupported>'\n  + '</DERCapability>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev/1/der/1/dercap';\nreturn msg;",
+    "x": 330,
+    "y": 1020,
+    "wires": [
+      [
+        "c-post-cap"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-cap",
+    "type": "http request",
+    "name": "POST DERCapability",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 530,
+    "y": 1020,
+    "wires": [
+      [
+        "c-cap-ok"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-cap-ok",
+    "type": "function",
+    "name": "DERCapability accepted?",
+    "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('capPosted', true);\n  msg.event = 'DERCapability accepted (' + msg.statusCode + ')';\n  return msg;\n}\nif (msg.statusCode) { msg.event = 'DERCapability rejected (' + msg.statusCode + ')'; return msg; }\nreturn null;  // network failure: retried by the next DERCapability post\n",
+    "x": 730,
+    "y": 1020,
+    "wires": [
+      [
+        "c-log"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-inj-set",
+    "type": "inject",
+    "name": "DERSettings on change (ALL-09)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 35,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 1100,
+    "wires": [
+      [
+        "c-build-set"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-build-set",
+    "type": "function",
+    "name": "build DERSettings (on change)",
+    "outputs": 1,
+    "func": "const on = (k) => flow.get(k) !== null && flow.get(k) !== undefined;\nconst bits = (on('exportLimitW') ? 1 : 0) | (on('importLimitW') ? 2 : 0)\n  | (on('genLimitW') ? 4 : 0) | (on('loadLimitW') ? 8 : 0);\nconst key = String(bits);\nif (flow.get('lastSetKey') === key) return null;  // post on change only\nmsg.setKey = key;\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<DERSettings xmlns=\"urn:ieee:std:2030.5:ns\" xmlns:csipaus=\"https://csipaus.org.au/ns\">'\n  + '<setMaxW><value>5000</value><multiplier>0</multiplier></setMaxW>'\n  + '<csipaus:doeModesEnabled>' + bits + '</csipaus:doeModesEnabled>'\n  + '</DERSettings>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev/1/der/1/derg';\nreturn msg;",
+    "x": 330,
+    "y": 1100,
+    "wires": [
+      [
+        "c-post-set"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-post-set",
+    "type": "http request",
+    "name": "POST DERSettings",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 530,
+    "y": 1100,
+    "wires": [
+      [
+        "c-set-ok"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-set-ok",
+    "type": "function",
+    "name": "DERSettings accepted?",
+    "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('lastSetKey', msg.setKey);\n  msg.event = 'DERSettings accepted (' + msg.statusCode + ') doeModesEnabled ' + msg.setKey;\n  return msg;\n}\nif (msg.statusCode) { msg.event = 'DERSettings rejected (' + msg.statusCode + ')'; return msg; }\nreturn null;  // network failure: sent again on the next tick\n",
+    "x": 730,
+    "y": 1100,
     "wires": [
       [
         "c-log"
