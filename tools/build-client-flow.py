@@ -219,7 +219,8 @@ add({"id": "c-der-ok", "type": "function", "name": "DERStatus accepted?", "outpu
             "  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n"
             "  return msg;\n"
             "}\n"
-            "return null;  // failed POST: sent again on the next poll\n",
+            "if (msg.statusCode) { msg.event = 'DERStatus rejected (' + msg.statusCode + ')'; return msg; }\n"
+            "return null;  // network failure: caught by the errors node; sent again on the next poll\n",
     "x": 930, "y": 900, "wires": [["c-log"]]})
 
 # Wire http response of simple sources into c-log where not already wired: parse nodes already feed c-log.

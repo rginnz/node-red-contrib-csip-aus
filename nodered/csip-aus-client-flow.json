@@ -598,7 +598,7 @@
     "type": "function",
     "name": "DERStatus accepted?",
     "outputs": 1,
-    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('lastDerKey', msg.derKey);\n  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n  return msg;\n}\nreturn null;  // failed POST: sent again on the next poll\n",
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('lastDerKey', msg.derKey);\n  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n  return msg;\n}\nif (msg.statusCode) { msg.event = 'DERStatus rejected (' + msg.statusCode + ')'; return msg; }\nreturn null;  // network failure: caught by the errors node; sent again on the next poll\n",
     "x": 930,
     "y": 900,
     "wires": [
