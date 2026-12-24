@@ -79,7 +79,8 @@ add({"id": "c-parse-derc", "type": "function", "name": "parse export/import/gen/
 
 # --- event log + errors ---
 add({"id": "c-log", "type": "function", "name": "event log", "outputs": 1,
-    "func": "const log = flow.get('eventLog') || [];\n"
+    "func": "if (!msg.event) return null;\n"
+            "const log = flow.get('eventLog') || [];\n"
             "log.push(new Date().toISOString() + ' ' + (msg.event || ''));\n"
             "if (log.length > 200) log.splice(0, log.length - 200);\n"
             "flow.set('eventLog', log);\n"
@@ -137,8 +138,9 @@ add({"id": "c-get-mupl", "type": "http request", "name": "GET MirrorUsagePointLi
     "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
     "x": 330, "y": 800, "wires": [["c-parse-postrate"]]})
 add({"id": "c-parse-postrate", "type": "function", "name": "store postRate (ALL-10)", "outputs": 1,
-    "func": "const mup = flow.get('mupHref');\n"
-            "const s = String(msg.payload);\n"
+    "func": "const s = String(msg.payload);\n"
+            "if (!/<MirrorUsagePointList[\\s>]/.test(s)) return null;  // error reply: keep postRate\n"
+            "const mup = flow.get('mupHref');\n"
             "if (!mup || s.indexOf(mup) < 0) { msg.event = 'postRate: MirrorUsagePoint not in list'; return msg; }\n"
             "const m = /<postRate>(\\d+)<\\/postRate>/.exec(s);\n"
             "if (!m) { msg.event = 'postRate: no postRate in list'; return msg; }\n"
@@ -189,14 +191,15 @@ add({"id": "c-get-der-state", "type": "http request", "name": "GET plant state (
     "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [],
     "x": 330, "y": 900, "wires": [["c-build-ders"]]})
 add({"id": "c-build-ders", "type": "function", "name": "DERStatus on change (ALL-07/08)", "outputs": 1,
-    "func": "const p = (msg.payload && msg.payload.plant) || msg.payload || {};\n"
+    "func": "if (!msg.payload || !msg.payload.plant) return null;  // error reply: send nothing\n"
+            "const p = msg.payload.plant;\n"
             "const connected = !p.disconnected;\n"
             "const operating = connected && p.mode === 'Inverting';\n"
             "const gcs = (connected ? 1 : 0) | (operating ? 4 : 0);\n"
             "const oms = operating ? 2 : 1;\n"
             "const key = gcs + ':' + oms;\n"
             "if (flow.get('lastDerKey') === key) return null;\n"
-            "flow.set('lastDerKey', key);\n"
+            "msg.derKey = key;  // stored only after the POST is accepted\n"
             "const t = Math.floor(Date.now() / 1000);\n"
             "msg.event = 'DERStatus: connected=' + connected + ' operating=' + operating\n"
             "  + ' (genConnectStatus ' + gcs + ', operationalModeStatus ' + oms + ')';\n"
@@ -209,7 +212,15 @@ add({"id": "c-build-ders", "type": "function", "name": "DERStatus on change (ALL
     "x": 530, "y": 900, "wires": [["c-post-ders"]]})
 add({"id": "c-post-ders", "type": "http request", "name": "POST DERStatus", "method": "use", "ret": "txt",
     "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False,
-    "authType": "", "senderr": False, "headers": [], "x": 730, "y": 900, "wires": [["c-log"]]})
+    "authType": "", "senderr": False, "headers": [], "x": 730, "y": 900, "wires": [["c-der-ok"]]})
+add({"id": "c-der-ok", "type": "function", "name": "DERStatus accepted?", "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n"
+            "  flow.set('lastDerKey', msg.derKey);\n"
+            "  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n"
+            "  return msg;\n"
+            "}\n"
+            "return null;  // failed POST: sent again on the next poll\n",
+    "x": 930, "y": 900, "wires": [["c-log"]]})
 
 # Wire http response of simple sources into c-log where not already wired: parse nodes already feed c-log.
 out =sys.argv[1] if len(sys.argv) > 1 else "nodered/csip-aus-client-flow.json"

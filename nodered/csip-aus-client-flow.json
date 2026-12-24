@@ -221,7 +221,7 @@
     "type": "function",
     "name": "event log",
     "outputs": 1,
-    "func": "const log = flow.get('eventLog') || [];\nlog.push(new Date().toISOString() + ' ' + (msg.event || ''));\nif (log.length > 200) log.splice(0, log.length - 200);\nflow.set('eventLog', log);\nnode.warn(msg.event || '');\nreturn null;",
+    "func": "if (!msg.event) return null;\nconst log = flow.get('eventLog') || [];\nlog.push(new Date().toISOString() + ' ' + (msg.event || ''));\nif (log.length > 200) log.splice(0, log.length - 200);\nflow.set('eventLog', log);\nnode.warn(msg.event || '');\nreturn null;",
     "x": 930,
     "y": 220,
     "wires": [
@@ -432,7 +432,7 @@
     "type": "function",
     "name": "store postRate (ALL-10)",
     "outputs": 1,
-    "func": "const mup = flow.get('mupHref');\nconst s = String(msg.payload);\nif (!mup || s.indexOf(mup) < 0) { msg.event = 'postRate: MirrorUsagePoint not in list'; return msg; }\nconst m = /<postRate>(\\d+)<\\/postRate>/.exec(s);\nif (!m) { msg.event = 'postRate: no postRate in list'; return msg; }\nconst old = flow.get('postRate');\nflow.set('postRate', Number(m[1]));\nmsg.event = old !== Number(m[1]) ? ('postRate set to ' + m[1] + ' s') : null;\nreturn msg;",
+    "func": "const s = String(msg.payload);\nif (!/<MirrorUsagePointList[\\s>]/.test(s)) return null;  // error reply: keep postRate\nconst mup = flow.get('mupHref');\nif (!mup || s.indexOf(mup) < 0) { msg.event = 'postRate: MirrorUsagePoint not in list'; return msg; }\nconst m = /<postRate>(\\d+)<\\/postRate>/.exec(s);\nif (!m) { msg.event = 'postRate: no postRate in list'; return msg; }\nconst old = flow.get('postRate');\nflow.set('postRate', Number(m[1]));\nmsg.event = old !== Number(m[1]) ? ('postRate set to ' + m[1] + ' s') : null;\nreturn msg;",
     "x": 530,
     "y": 800,
     "wires": [
@@ -559,7 +559,7 @@
     "type": "function",
     "name": "DERStatus on change (ALL-07/08)",
     "outputs": 1,
-    "func": "const p = (msg.payload && msg.payload.plant) || msg.payload || {};\nconst connected = !p.disconnected;\nconst operating = connected && p.mode === 'Inverting';\nconst gcs = (connected ? 1 : 0) | (operating ? 4 : 0);\nconst oms = operating ? 2 : 1;\nconst key = gcs + ':' + oms;\nif (flow.get('lastDerKey') === key) return null;\nflow.set('lastDerKey', key);\nconst t = Math.floor(Date.now() / 1000);\nmsg.event = 'DERStatus: connected=' + connected + ' operating=' + operating\n  + ' (genConnectStatus ' + gcs + ', operationalModeStatus ' + oms + ')';\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<DERStatus xmlns=\"urn:ieee:std:2030.5:ns\"><readingTime>' + t + '</readingTime>'\n  + '<genConnectStatus><dateTime>' + t + '</dateTime><value>' + gcs + '</value></genConnectStatus>'\n  + '<operationalModeStatus><dateTime>' + t + '</dateTime><value>' + oms + '</value></operationalModeStatus>'\n  + '</DERStatus>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev/1/der/1/ders';\nreturn msg;",
+    "func": "if (!msg.payload || !msg.payload.plant) return null;  // error reply: send nothing\nconst p = msg.payload.plant;\nconst connected = !p.disconnected;\nconst operating = connected && p.mode === 'Inverting';\nconst gcs = (connected ? 1 : 0) | (operating ? 4 : 0);\nconst oms = operating ? 2 : 1;\nconst key = gcs + ':' + oms;\nif (flow.get('lastDerKey') === key) return null;\nmsg.derKey = key;  // stored only after the POST is accepted\nconst t = Math.floor(Date.now() / 1000);\nmsg.event = 'DERStatus: connected=' + connected + ' operating=' + operating\n  + ' (genConnectStatus ' + gcs + ', operationalModeStatus ' + oms + ')';\nmsg.headers = {'Content-Type': 'application/sep+xml'};\nmsg.payload = '<DERStatus xmlns=\"urn:ieee:std:2030.5:ns\"><readingTime>' + t + '</readingTime>'\n  + '<genConnectStatus><dateTime>' + t + '</dateTime><value>' + gcs + '</value></genConnectStatus>'\n  + '<operationalModeStatus><dateTime>' + t + '</dateTime><value>' + oms + '</value></operationalModeStatus>'\n  + '</DERStatus>';\nmsg.method = 'POST';\nmsg.url = 'http://192.168.1.14:1880/edev/1/der/1/ders';\nreturn msg;",
     "x": 530,
     "y": 900,
     "wires": [
@@ -585,6 +585,21 @@
     "senderr": false,
     "headers": [],
     "x": 730,
+    "y": 900,
+    "wires": [
+      [
+        "c-der-ok"
+      ]
+    ],
+    "z": "csipclient"
+  },
+  {
+    "id": "c-der-ok",
+    "type": "function",
+    "name": "DERStatus accepted?",
+    "outputs": 1,
+    "func": "if (msg.statusCode >= 200 && msg.statusCode < 300) {\n  flow.set('lastDerKey', msg.derKey);\n  msg.event = 'DERStatus accepted (' + msg.statusCode + ')';\n  return msg;\n}\nreturn null;  // failed POST: sent again on the next poll\n",
+    "x": 930,
     "y": 900,
     "wires": [
       [
